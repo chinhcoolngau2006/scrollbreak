@@ -156,3 +156,42 @@ Describe 'Get-BrowserArguments extension' {
         (Get-BrowserArguments $cfg 'C:\p').Contains('--load-extension') | Should Be $false
     }
 }
+
+Describe 'Get-NativeLibrary' {
+    $data = Join-Path $TestDrive 'lib data'
+    New-Item -ItemType Directory -Force $data | Out-Null
+    $src = Join-Path $TestDrive 'a.cs'
+    [IO.File]::WriteAllText($src, 'public static class SbProbeA { }')
+    It 'compiles once and reuses the result' {
+        $first = Get-NativeLibrary $src $data
+        Test-Path $first | Should Be $true
+        $time = (Get-Item $first).LastWriteTimeUtc
+        Get-NativeLibrary $src $data | Should Be $first
+        (Get-Item $first).LastWriteTimeUtc | Should Be $time
+    }
+    It 'compiles again when the source changes' {
+        $first = Get-NativeLibrary $src $data
+        [IO.File]::WriteAllText($src, 'public static class SbProbeB { }')
+        Get-NativeLibrary $src $data | Should Not Be $first
+    }
+}
+
+Describe 'Browser id cache' {
+    $state = Join-Path $TestDrive 'cache'
+    New-Item -ItemType Directory -Force $state | Out-Null
+    $me = Get-Process -Id $PID
+    It 'returns 0 without a cache' { Get-CachedBrowser $state $me.ProcessName | Should Be 0 }
+    It 'returns a running browser' {
+        Save-BrowserId $state $PID
+        Get-CachedBrowser $state $me.ProcessName | Should Be $PID
+    }
+    It 'rejects a process with another name' { Get-CachedBrowser $state 'msedge' | Should Be 0 }
+    It 'rejects a reused process id' {
+        [IO.File]::WriteAllText("$state\browser", "$PID 123")
+        Get-CachedBrowser $state $me.ProcessName | Should Be 0
+    }
+    It 'rejects a damaged cache' {
+        [IO.File]::WriteAllText("$state\browser", 'x')
+        Get-CachedBrowser $state $me.ProcessName | Should Be 0
+    }
+}

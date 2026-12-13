@@ -8,6 +8,8 @@ $app = "$Work\app dir"; $data = "$Work\data"
 New-Item -ItemType Directory -Force $app | Out-Null
 Copy-Item "$root\*.sh", "$root\*.ps1", "$root\*.cs", "$root\config.json" $app
 Copy-Item "$root\extension" $app -Recurse
+Copy-Item "$root\app" $app -Recurse
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $env:SCROLLBREAK_DATA = $data
 . "$root\core.ps1"
 if (Test-Path "$root\native.cs") { Add-Type -Path "$root\native.cs" }
@@ -47,6 +49,19 @@ function Wait-For([scriptblock]$Test, [double]$Seconds = $Timeout) {
 }
 function Send-Hook([string]$Script, [string]$Event, [string]$Session = 's1', [string]$Tool = '') {
     "{`"session_id`":`"$Session`",`"hook_event_name`":`"$Event`",`"tool_name`":`"$Tool`"}" | & $bash "$app\$Script"
+}
+Add-Type -Namespace SbTest -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);'
+function Get-AppButtonElement {
+    $exe.Refresh()
+    if ($exe.MainWindowHandle -eq 0) { return }
+    $all = [Windows.Automation.AutomationElement]::FromHandle($exe.MainWindowHandle).FindAll("Descendants", [Windows.Automation.Condition]::TrueCondition)
+    $all | Where-Object { "ON", "OFF" -contains $_.Current.Name } | Select-Object -First 1
+}
+function Get-AppButton { $b = Get-AppButtonElement; if ($b) { $b.Current.Name } }
+function Push-AppButton {
+    $clickMessage = 0x00F5
+    [void][SbTest.Win]::SendMessage([IntPtr](Get-AppButtonElement).Current.NativeWindowHandle, $clickMessage, 0, 0)
+    Start-Sleep -Milliseconds 400
 }
 function Set-ClaudeFront {
     $h = (Get-Process claude | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle
@@ -103,6 +118,21 @@ try {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$app\window.ps1" -Action hide -Force
     Check 'forced hide works while Claude is working' ((Get-State) -eq 'hidden')
 
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$app\build-app.ps1" | Out-Null
+    Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit; [void](Wait-For { (Get-State) -eq "visible" })
+    $exe = Start-Process "$app\scrollbreak.exe" -PassThru
+    Check "app opens and says ON" (Wait-For { (Get-AppButton) -eq "ON" } 15)
+    Push-AppButton
+    Check "app OFF hides the window while Claude works" (Wait-For { (Get-State) -eq "hidden" } 10)
+    Check "app shows OFF and saves it" ((Get-AppButton) -eq "OFF" -and -not (Get-ScrollbreakConfig "$app\config.json").enabled)
+    Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit
+    Check "app OFF: next prompt shows nothing" (-not (Wait-For { (Get-State) -eq "visible" } 9))
+    Push-AppButton
+    Check "app shows ON and saves it" ((Get-AppButton) -eq "ON" -and (Get-ScrollbreakConfig "$app\config.json").enabled)
+    Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit
+    Check "app ON: next prompt shows the window" (Wait-For { (Get-State) -eq "visible" })
+    Stop-Process -Id $exe.Id; Send-Hook stop.sh Stop; [void](Wait-For { (Get-State) -eq "hidden" } 10)
+
     Set-Config $false; Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit
     Check 'disabled: nothing appears' (-not (Wait-For { (Get-State) -eq 'visible' } 9))
     Send-Hook stop.sh Stop; Start-Sleep 3
@@ -113,6 +143,7 @@ try {
     Check 'broken config: nothing appears' ((Get-State) -ne 'visible')
 } finally {
     Remove-Item "$data\state\sessions\*" -ErrorAction SilentlyContinue
+    if ($exe -and -not $exe.HasExited) { Stop-Process -Id $exe.Id -Force }
     if ($form -and -not $form.HasExited) { Stop-Process -Id $form.Id -Force }
     Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$data\profile*" } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

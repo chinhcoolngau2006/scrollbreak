@@ -112,3 +112,31 @@ function Copy-Extension([string]$Source, [string]$DataDir) {
     Copy-Item -Path "$Source\*" -Destination $target -Force
     $target
 }
+
+# Compiling takes about half a second, so keep the result. The name changes with the source.
+function Get-NativeLibrary([string]$Source, [string]$DataDir) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $hash = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($Source))).Replace('-', '').Substring(0, 16)
+    $library = Join-Path $DataDir "native-$hash.dll"
+    if (-not (Test-Path -LiteralPath $library)) {
+        $temp = Join-Path $DataDir "native-$PID.tmp.dll"
+        Add-Type -Path $Source -OutputAssembly $temp
+        # Another script may have finished first; its copy is just as good.
+        try { [IO.File]::Move($temp, $library) } catch { Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue }
+    }
+    $library
+}
+
+# Searching all processes is slow, so remember the browser. The start time guards against reused ids.
+function Save-BrowserId([string]$StateDir, [int]$Id) {
+    [IO.File]::WriteAllText("$StateDir\browser", "$Id $((Get-Process -Id $Id).StartTime.Ticks)")
+}
+
+function Get-CachedBrowser([string]$StateDir, [string]$Name) {
+    try {
+        $id, $ticks = [IO.File]::ReadAllText("$StateDir\browser").Trim() -split ' '
+        $process = Get-Process -Id ([int]$id) -ErrorAction Stop
+        if ($process.ProcessName -eq $Name -and $process.StartTime.Ticks -eq [long]$ticks) { return [uint32]$id }
+    } catch { }
+    [uint32]0
+}

@@ -15,8 +15,12 @@ function Get-BrowserIds {
 }
 
 function Find-Browser {
+    $cached = Get-CachedBrowser $stateDir $config.browser
+    if ($cached -and [ScrollbreakNative]::FindWindows($cached).Count) { return $cached }
     # A second launch exits after handing over, so prefer the process that owns windows.
-    foreach ($id in @(Get-BrowserIds)) { if ([ScrollbreakNative]::FindWindows($id).Count) { return $id } }
+    foreach ($id in @(Get-BrowserIds)) {
+        if ([ScrollbreakNative]::FindWindows($id).Count) { Save-BrowserId $stateDir $id; return $id }
+    }
     [uint32]0
 }
 
@@ -114,11 +118,8 @@ function Step-Hide {
 
 # Edge opens a placeholder window first and swaps it for the real one seconds later.
 function Test-BrowserStarting {
-    foreach ($id in @(Get-BrowserIds)) {
-        $process = Get-Process -Id $id -ErrorAction SilentlyContinue
-        if ($process -and ((Get-Date) - $process.StartTime).TotalSeconds -lt 15) { return $true }
-    }
-    $false
+    $id = Get-CachedBrowser $stateDir $config.browser
+    $id -and ((Get-Date) - (Get-Process -Id $id).StartTime).TotalSeconds -lt 15
 }
 
 try {
@@ -127,7 +128,7 @@ try {
     $profileDir = Join-Path $dataDir 'profile'
     $configPath = "$PSScriptRoot\config.json"
     $config = Get-ScrollbreakConfig $configPath
-    Add-Type -Path "$PSScriptRoot\native.cs"
+    Add-Type -Path (Get-NativeLibrary "$PSScriptRoot\native.cs" $dataDir)
 
     if ($Action -eq 'hide') {
         Invoke-Locked { Step-Hide }
