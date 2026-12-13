@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Blocks commits that contain credentials or private local data.
+# Prints file names only, never the matching text.
+secrets='sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|eyJ[A-Za-z0-9_-]{20,}\.eyJ'
+private='(^|/)(profile|state)/|(^|/)\.env(\.|$)|\.(pem|key|pfx|p12)$|(^|/)id_(rsa|ed25519|ecdsa)$|settings.*\.(bak|backup)'
+blocked=0
+while IFS= read -r -d '' file; do
+  if printf '%s\n' "$file" | grep -qE -e "$private"; then
+    echo "Blocked: $file holds private local data." >&2; blocked=1
+  elif git show ":$file" | grep -qaE -e "$secrets"; then
+    echo "Blocked: $file looks like it contains a secret." >&2; blocked=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+exit "$blocked"

@@ -21,6 +21,8 @@
 - `state/` and `profile/` are never committed.
 - All commits go to scrollbreak's own repository. The user's home folder is itself a Git repository: never run `git add` outside `scrollbreak/`.
 - The user types all passwords. `~/.claude/settings.json` changes only in Task 5, with the user's approval.
+- Hook input contains prompts and tool output, which can hold API keys. Never log it, store it or pass it on. Only `session_id`, `hook_event_name` and `tool_name` are used.
+- The `.githooks/pre-commit` guard stays on. Never commit with `--no-verify`. Never print the contents of `~/.claude/settings.json`.
 
 ## Review Focus
 
@@ -144,6 +146,7 @@ Expected: failures first, then `Failed: 0`. Arguments also include `--no-first-r
 | `tool_input` holds a real `session_id` key set to `evil` | uses `s1` |
 | `session_id` is `../../x` | nothing written |
 | empty input; input `not json` | nothing written; no call |
+| prompt and tool input contain a fake API key | the key appears in no file under `state/` and not in `calls.log` |
 
 - [ ] **Step 2: Run and see them fail.** `bash tests/hooks.test.sh`. Expected: `FAIL` lines and a non-zero exit.
 

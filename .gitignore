@@ -1,2 +1,8 @@
 state/
 profile/
+.superpowers/
+.env
+.env.*
+*.pem
+*.key
+*.bak
