@@ -7,7 +7,7 @@ function Get-ScrollbreakConfig([string]$Path) {
         browser            = 'msedge'
         terminal_app       = 'claude'
         open_delay_seconds = 8
-        window             = New-Object psobject -Property @{ x = 0; y = 0; width = 500; height = 800 }
+        window             = New-Object psobject -Property @{ width = 1000; height = 780 }
     }
     foreach ($name in $defaults.Keys) {
         if ($null -eq $config.$name) {
@@ -27,18 +27,36 @@ function Get-BrowserPath([string]$Browser) {
     throw "$Browser is not installed."
 }
 
+# The screen without the taskbar, in the same units the browser uses.
+function Get-ScreenArea {
+    Add-Type -AssemblyName System.Windows.Forms
+    [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+}
+
+# Centres the window unless the config sets a position.
+function Get-WindowBounds($Window, $Screen) {
+    $width = [Math]::Min([int]$Window.width, $Screen.Width)
+    $height = [Math]::Min([int]$Window.height, $Screen.Height)
+    New-Object psobject -Property @{
+        width  = $width
+        height = $height
+        x      = if ($null -ne $Window.x) { [int]$Window.x } else { $Screen.X + [int][Math]::Floor(($Screen.Width - $width) / 2) }
+        y      = if ($null -ne $Window.y) { [int]$Window.y } else { $Screen.Y + [int][Math]::Floor(($Screen.Height - $height) / 2) }
+    }
+}
+
 function Get-BrowserArguments($Config, [string]$ProfileDir, [string]$ExtensionDir) {
     foreach ($url in $Config.urls) {
         # Anything else could be read as a browser switch.
         if ($url -notmatch '^https?://[^\s"]+$') { throw "config.json: '$url' is not a web address." }
     }
-    $w = $Config.window
+    $w = Get-WindowBounds $Config.window (Get-ScreenArea)
     @(
         "--user-data-dir=`"$ProfileDir`""
         '--no-first-run'
         '--no-default-browser-check'
-        "--window-position=$([int]$w.x),$([int]$w.y)"
-        "--window-size=$([int]$w.width),$([int]$w.height)"
+        "--window-position=$($w.x),$($w.y)"
+        "--window-size=$($w.width),$($w.height)"
         if ($ExtensionDir) { "--load-extension=`"$ExtensionDir`"" }
         '--new-window'
         $Config.urls

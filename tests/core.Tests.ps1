@@ -213,3 +213,30 @@ Describe 'Shipped sites' {
         It "pauses videos on $(([uri]$url).Host)" { $matches_ -contains "https://$(([uri]$url).Host)/*" | Should Be $true }
     }
 }
+
+Describe 'Get-WindowBounds' {
+    $screen = New-Object psobject -Property @{ X = 0; Y = 0; Width = 1536; Height = 816 }
+    It 'centres the window when no position is set' {
+        $b = Get-WindowBounds ('{"width": 1000, "height": 780}' | ConvertFrom-Json) $screen
+        "$($b.x),$($b.y) $($b.width)x$($b.height)" | Should Be '268,18 1000x780'
+    }
+    It 'keeps a position from the config' {
+        $b = Get-WindowBounds ('{"x": 1036, "y": 0, "width": 500, "height": 816}' | ConvertFrom-Json) $screen
+        "$($b.x),$($b.y) $($b.width)x$($b.height)" | Should Be '1036,0 500x816'
+    }
+    It 'shrinks a window that does not fit' {
+        $b = Get-WindowBounds ('{"width": 3000, "height": 2000}' | ConvertFrom-Json) $screen
+        "$($b.x),$($b.y) $($b.width)x$($b.height)" | Should Be '0,0 1536x816'
+    }
+    It 'respects a taskbar at the left or top' {
+        $area = New-Object psobject -Property @{ X = 60; Y = 40; Width = 1200; Height = 800 }
+        $b = Get-WindowBounds ('{"width": 1000, "height": 700}' | ConvertFrom-Json) $area
+        "$($b.x),$($b.y)" | Should Be '160,90'
+    }
+    It 'centres the shipped config' {
+        $w = (Get-ScrollbreakConfig "$root\config.json").window
+        $b = Get-WindowBounds $w $screen
+        $b.x + $b.width / 2 | Should Be 768
+        $b.width | Should Be 1000
+    }
+}

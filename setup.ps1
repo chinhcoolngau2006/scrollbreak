@@ -3,8 +3,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\core.ps1"
 
 $config = Get-ScrollbreakConfig "$PSScriptRoot\config.json"
-# The video strip is too narrow for signing in.
-$config.window = New-Object psobject -Property @{ x = 100; y = 20; width = 1100; height = 720 }
+$config.window = New-Object psobject -Property @{ width = 1100; height = 780 }
 $dataDir = Initialize-DataDir
 $profileDir = Join-Path $dataDir 'profile'
 $mark = Join-Path $dataDir 'state\setup'

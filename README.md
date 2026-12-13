@@ -43,7 +43,7 @@ Edit `~/.scrollbreak/app/config.json`. The copy in this folder is only the start
 | `browser` | `msedge` or `chrome`. Chrome needs the pause extension loaded by hand; `setup.ps1` explains how |
 | `terminal_app` | Process name of the window to bring back, without `.exe`: `claude` for the desktop app, `WindowsTerminal` for Windows Terminal |
 | `open_delay_seconds` | How long Claude must be working before the window appears |
-| `window` | Position (`x`, `y`) and size (`width`, `height`) when the browser starts |
+| `window` | Size (`width`, `height`) when the browser starts. The window is centred. Add `x` and `y` to place it yourself |
 
 For other sites, also add them to `matches` in `~/.scrollbreak/app/extension/manifest.json`. Otherwise their videos keep playing while hidden.
 

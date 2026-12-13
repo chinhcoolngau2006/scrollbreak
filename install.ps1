@@ -22,6 +22,9 @@ if ($Remove) {
     return
 }
 
+if (Get-Process scrollbreak -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$appDir\scrollbreak.exe" }) {
+    throw 'Close the scrollbreak button window first, then run this again. Nothing was changed.'
+}
 & "$PSScriptRoot\build-app.ps1" | Out-Null
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
 foreach ($file in 'start.sh', 'stop.sh', 'lib.sh', 'window.ps1', 'core.ps1', 'native.cs', 'setup.ps1', 'scrollbreak.exe') {

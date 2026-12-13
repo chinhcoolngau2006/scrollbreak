@@ -9,9 +9,7 @@
   "terminal_app": "claude",
   "open_delay_seconds": 8,
   "window": {
-    "x": 1036,
-    "y": 0,
-    "width": 500,
-    "height": 816
+    "width": 1000,
+    "height": 780
   }
 }
