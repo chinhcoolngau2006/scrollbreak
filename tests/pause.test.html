@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<pre id="result">FAIL: tests did not run</pre>
+<script src="../extension/pause.js"></script>
+<script>
+// Real document and video elements; only playback and visibility are simulated.
+function makePage() {
+  const doc = document.implementation.createHTMLDocument('t');
+  let hidden = false;
+  Object.defineProperty(doc, 'hidden', { get: () => hidden });
+  scrollbreakAttach(doc);
+  return {
+    setHidden(value) { hidden = value; doc.dispatchEvent(new Event('visibilitychange')); },
+    video(playing) {
+      const v = doc.createElement('video');
+      let paused = !playing;
+      v.plays = 0;
+      Object.defineProperty(v, 'paused', { get: () => paused });
+      v.play = () => { v.plays++; paused = false; v.dispatchEvent(new Event('play')); return Promise.resolve(); };
+      v.pause = () => { paused = true; };
+      doc.body.append(v);
+      return v;
+    },
+  };
+}
+const tests = {
+  'hiding pauses a playing video'() {
+    const p = makePage(), v = p.video(true);
+    p.setHidden(true);
+    return v.paused === true;
+  },
+  'showing resumes a video it paused'() {
+    const p = makePage(), v = p.video(true);
+    p.setHidden(true); p.setHidden(false);
+    return v.paused === false;
+  },
+  'showing leaves a user-paused video alone'() {
+    const p = makePage(), v = p.video(false);
+    p.setHidden(true); p.setHidden(false);
+    return v.paused === true && v.plays === 0;
+  },
+  'a play attempt while hidden is stopped'() {
+    const p = makePage(), v = p.video(false);
+    p.setHidden(true); v.play();
+    return v.paused === true;
+  },
+  'only the last video tried while hidden resumes'() {
+    const p = makePage(), a = p.video(true), b = p.video(false);
+    p.setHidden(true); b.play(); p.setHidden(false);
+    return a.paused === true && b.paused === false;
+  },
+  'a removed video is not resumed'() {
+    const p = makePage(), v = p.video(true);
+    p.setHidden(true); v.remove(); p.setHidden(false);
+    return v.plays === 0;
+  },
+  'a video played while visible is left alone'() {
+    const p = makePage(), v = p.video(false);
+    v.play();
+    return v.paused === false;
+  },
+};
+const failed = [];
+for (const [name, run] of Object.entries(tests)) {
+  let ok = false;
+  try { ok = run(); } catch (e) { ok = false; }
+  if (!ok) failed.push('FAIL: ' + name);
+}
+document.getElementById('result').textContent =
+  failed.length ? failed.join('\n') : 'PASS: ' + Object.keys(tests).length + ' tests';
+</script>
