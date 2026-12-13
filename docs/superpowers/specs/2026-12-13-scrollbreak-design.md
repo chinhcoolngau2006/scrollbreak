@@ -43,8 +43,8 @@ After every `stop.sh` run, the window hides if no session is marked working.
 - **`window.ps1`**: the only part that touches windows. It shows, hides, launches and switches focus. It uses `SwitchToThisWindow`, which passed 10 of 10 test switches.
 - **`extension/`**: pauses videos when their page becomes hidden and resumes the ones it paused when the page is visible again. It also stops videos that try to start while hidden. It runs only on the three sites.
 - **`setup.ps1`**: opens the scrollbreak window once so you can sign in and load the extension.
-- **`state/`**: one small file per session, named after `session_id`.
-- **`profile/`**: the separate Edge profile. It holds your sign-ins, so `.gitignore` excludes it along with `state/`.
+- **`scrollbreak.exe`**: a small window with one button that turns scrollbreak on or off.
+- **`~/.scrollbreak/`**: private data, kept outside the project. `state/` has one small file per session, named after `session_id`. `profile/` is the separate Edge profile with your sign-ins. The folder ignores itself in Git, because the home folder is a Git repository.
 
 ## Rules
 
@@ -62,7 +62,9 @@ After every `stop.sh` run, the window hides if no session is marked working.
 
 **Several sessions.** The window stays up while at least one session is working. **(my call)** A permission request follows the same rule: if another session is still working, the window stays.
 
-**Off switch.** With `"enabled": false`, the window never appears. Hiding still works, so you can switch it off while it is showing.
+**On/off app.** One button shows ON or OFF and flips `"enabled"` in `config.json`. Turning it off hides the window at once, even while Claude is working. Turning it on takes effect at the next prompt. Closing the app changes nothing. It is built on your PC with the compiler included in Windows, so nothing is downloaded.
+
+**Privacy.** Hook input can contain API keys, because it includes prompts and tool output. scrollbreak reads three fields from it (`session_id`, `hook_event_name`, `tool_name`) and never stores or logs the rest. It makes no network requests of its own. A commit guard blocks secrets and sign-in data.
 
 **You close the window yourself.** **(my call)** It stays closed until the next prompt, then opens again with three fresh tabs.
 
@@ -94,3 +96,4 @@ After every `stop.sh` run, the window hides if no session is marked working.
 - Typing in another app is never interrupted.
 - No sound plays while the window is hidden, on all three sites.
 - With two sessions working, the window hides only after both stop.
+- The app button turns scrollbreak off and on, and off hides a visible window at once.

@@ -18,9 +18,9 @@
 - Switch focus with `SwitchToThisWindow`. `SetForegroundWindow` failed in testing.
 - `open_delay_seconds` defaults to 8. Idle time before taking focus: 2 seconds. Stale session age: 3 hours.
 - PowerShell scripts start with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`. This applies to that one process; the PC's policy is not changed.
-- `state/` and `profile/` are never committed.
+- Private data lives in `~/.scrollbreak/` (`state/`, `profile/`), never in the project. `SCROLLBREAK_DATA` overrides the location; tests always set it. Whichever script creates the folder also writes a `.gitignore` containing `*` into it.
 - All commits go to scrollbreak's own repository. The user's home folder is itself a Git repository: never run `git add` outside `scrollbreak/`.
-- The user types all passwords. `~/.claude/settings.json` changes only in Task 5, with the user's approval.
+- The user types all passwords. `~/.claude/settings.json` changes only in Task 6, with the user's approval.
 - Hook input contains prompts and tool output, which can hold API keys. Never log it, store it or pass it on. Only `session_id`, `hook_event_name` and `tool_name` are used.
 - The `.githooks/pre-commit` guard stays on. Never commit with `--no-verify`. Never print the contents of `~/.claude/settings.json`.
 
@@ -43,6 +43,7 @@
 | `lib.sh` | Shared Bash helpers |
 | `start.sh`, `stop.sh` | Hook entry points |
 | `window.ps1` | Delay, locking, launch, show, hide |
+| `app/ScrollbreakApp.cs`, `build-app.ps1` | The on/off app and its build |
 | `tests/` | `pause.test.html`, `core.Tests.ps1`, `hooks.test.sh` |
 
 ---
@@ -168,7 +169,7 @@ Expected: failures first, then `Failed: 0`. Arguments also include `--no-first-r
 - `Test-SessionToken([string]$StateDir, [string]$Session, [string]$Token)` returns bool
 - `Test-AnyWorking([string]$StateDir, [datetime]$Now)` returns bool
 - `Get-ShowDecision -TokenValid <bool> -Enabled <bool> -Window <none|hidden|visible> -Front <claude|scrollbreak|other> -IdleSeconds <double> -AlreadyShown <bool>` returns `stop`, `wait`, `launch`, `show-focus` or `show-nofocus`
-- `Get-HideDecision -AnyWorking <bool> -Window <...> -Front <...>` returns `none`, `hide` or `switch-then-hide`
+- `Get-HideDecision -AnyWorking <bool> -Window <...> -Front <...>` returns `none`, `hide` or `switch-then-hide`. `-Force <bool>` ignores working sessions
 
 - [ ] **Step 1: Write the failing tests.** Rules are checked top to bottom; `-` means any value.
 
@@ -192,6 +193,8 @@ Expected: failures first, then `Failed: 0`. Arguments also include `--no-first-r
 | no | hidden or none | - | `none` |
 | no | visible | scrollbreak | `switch-then-hide` |
 | no | visible | claude or other | `hide` |
+| yes, with force | visible | scrollbreak | `switch-then-hide` |
+| yes, with force | visible | other | `hide` |
 
 Session tests: matching token is true; wrong token, `waiting` and a missing file are false. `Test-AnyWorking` is true for a `working` file aged 2 h 59 min, and false for one aged 3 h 1 min, for only `waiting` files, and for a missing folder.
 
@@ -210,7 +213,7 @@ Session tests: matching token is true; wrong token, `waiting` and a missing file
 **Interfaces:**
 - Consumes: everything in `core.ps1`, and the state files from Task 2
 - `native.cs`, class `ScrollbreakNative`: `IntPtr FindWindow(uint pid)` (top-level, titled, class `Chrome_WidgetWin_1`, hidden windows included), `bool IsVisible(IntPtr)`, `IntPtr Front()`, `void Show(IntPtr, int)`, `void Switch(IntPtr)`, `double IdleSeconds()`
-- `window.ps1 -Action <show|hide> [-Session <id>] [-Token <token>]`
+- `window.ps1 -Action <show|hide> [-Session <id>] [-Token <token>] [-Force]`
 
 - [ ] **Step 1: Implement `native.cs`.** `Switch` calls `SwitchToThisWindow(h, true)`. `IdleSeconds` uses `GetLastInputInfo`.
 
@@ -239,7 +242,37 @@ Session tests: matching token is true; wrong token, `waiting` and a missing file
 
 ---
 
-### Task 5: Install the hooks
+### Task 5: On/off app
+
+**Files:**
+- Create: `app/ScrollbreakApp.cs`, `build-app.ps1`
+- Modify: `.gitignore` (add `scrollbreak.exe`)
+- Test: `tests/app.Tests.ps1`
+
+**Interfaces:**
+- Consumes: `window.ps1 -Action hide -Force`
+- `ScrollbreakApp.ConfigFile`: `static bool IsEnabled(string path)`, `static void SetEnabled(string path, bool value)`
+- `build-app.ps1` compiles `scrollbreak.exe` as a windowed program into the project folder
+
+- [ ] **Step 1: Write the failing tests.**
+
+| Test | Assertion |
+|------|-----------|
+| reads `true` and `false` | `IsEnabled` matches |
+| flips the value | only `true` or `false` changes; every other byte is identical |
+| flips twice | file equals the original |
+| `enabled` is missing | `IsEnabled` is true; `SetEnabled` adds it and the JSON still parses |
+| broken JSON | `SetEnabled` throws and the file is unchanged |
+
+- [ ] **Step 2: Run with Pester.** Expected: fail.
+- [ ] **Step 3: Implement.** One fixed-size window with one button: green `ON` or grey `OFF`. Reread the file when the window gains focus. On OFF, run `window.ps1 -Action hide -Force` with no console window. On an error, show the message and keep the old state.
+- [ ] **Step 4: Run again.** Expected: `Failed: 0`
+- [ ] **Step 5: Live test.** Build, open, click OFF with the window showing: it hides. Click ON: the next start shows it again.
+- [ ] **Step 6: Commit** `add on/off app`
+
+---
+
+### Task 6: Install the hooks
 
 **Files:**
 - Modify: `README.md`, then `~/.claude/settings.json` with approval
