@@ -146,3 +146,13 @@ Describe 'Copy-Extension' {
         Test-Path "$target\manifest.json" | Should Be $true
     }
 }
+
+Describe 'Get-BrowserArguments extension' {
+    $cfg = Get-ScrollbreakConfig "$root\config.json"
+    It 'loads the extension and quotes its path' {
+        (Get-BrowserArguments $cfg 'C:\p' 'C:\my tools\extension').Contains('--load-extension="C:\my tools\extension"') | Should Be $true
+    }
+    It 'leaves the switch out when no extension is given' {
+        (Get-BrowserArguments $cfg 'C:\p').Contains('--load-extension') | Should Be $false
+    }
+}

@@ -27,7 +27,7 @@ function Get-BrowserPath([string]$Browser) {
     throw "$Browser is not installed."
 }
 
-function Get-BrowserArguments($Config, [string]$ProfileDir) {
+function Get-BrowserArguments($Config, [string]$ProfileDir, [string]$ExtensionDir) {
     foreach ($url in $Config.urls) {
         # Anything else could be read as a browser switch.
         if ($url -notmatch '^https?://[^\s"]+$') { throw "config.json: '$url' is not a web address." }
@@ -39,6 +39,7 @@ function Get-BrowserArguments($Config, [string]$ProfileDir) {
         '--no-default-browser-check'
         "--window-position=$([int]$w.x),$([int]$w.y)"
         "--window-size=$([int]$w.width),$([int]$w.height)"
+        if ($ExtensionDir) { "--load-extension=`"$ExtensionDir`"" }
         '--new-window'
         $Config.urls
     ) -join ' '
