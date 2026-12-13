@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # Runs the real hook scripts against a stub window.ps1 that records its arguments.
 here="$(cd "$(dirname "$0")/.." && pwd)"
-tmp="$(mktemp -d)"; app="$tmp/scroll break test"; mkdir -p "$app"
+tmp="$(mktemp -d)"; n=0
 trap 'rm -rf "$tmp"' EXIT
 export SCROLLBREAK_DATA="$tmp/my data"
-S="$SCROLLBREAK_DATA/state/sessions"; H="$SCROLLBREAK_DATA/state/shown"; calls="$tmp/calls.log"
-cp "$here"/*.sh "$app/"
-cat > "$app/window.ps1" <<'PS'
+S="$SCROLLBREAK_DATA/state/sessions"; H="$SCROLLBREAK_DATA/state/shown"
+cat > "$tmp/stub.ps1" <<'PS'
 param([string]$Action, [string]$Session, [string]$Token)
 [IO.File]::AppendAllText("$PSScriptRoot\..\calls.log", "$Action $Session $Token`n")
 PS
 fails=0; total=0
 is() { total=$((total+1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (expected '$2', got '$3')"; fails=$((fails+1)); fi; }
-reset() { rm -rf "$SCROLLBREAK_DATA"; mkdir -p "$S" "$H"; : > "$calls"; }
+# Background calls can arrive late, so every case gets its own folder and log.
+reset() {
+  n=$((n+1)); app="$tmp/$n/scroll break test"; calls="$tmp/$n/calls.log"
+  mkdir -p "$app"; cp "$here"/*.sh "$app/"; cp "$tmp/stub.ps1" "$app/window.ps1"; : > "$calls"
+  rm -rf "$SCROLLBREAK_DATA"; mkdir -p "$S" "$H"
+}
 run() { # script, json
   out="$(printf '%s' "$2" | bash "$app/$1" 2>&1)"; code=$?
   [ "$code" = 0 ] && [ -z "$out" ] || is "$1 is silent and exits 0 for: ${2:0:60}" "0:" "$code:$out"
