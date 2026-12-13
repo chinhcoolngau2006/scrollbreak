@@ -103,3 +103,11 @@ function Get-HideDecision(
     if ($Window -ne 'visible' -or ($AnyWorking -and -not $Force)) { return 'none' }
     if ($Front -eq 'scrollbreak') { 'switch-then-hide' } else { 'hide' }
 }
+
+# The browser loads the extension from its folder on every start, so it needs a short, permanent path.
+function Copy-Extension([string]$Source, [string]$DataDir) {
+    $target = Join-Path $DataDir 'extension'
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    Copy-Item -Path "$Source\*" -Destination $target -Force
+    $target
+}

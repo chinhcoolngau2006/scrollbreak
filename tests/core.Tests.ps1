@@ -134,3 +134,15 @@ Describe 'Session files' {
     }
     It 'handles a missing folder' { Test-AnyWorking (Join-Path $TestDrive 'nope') (Get-Date) | Should Be $false }
 }
+
+Describe 'Copy-Extension' {
+    It 'copies the extension and replaces an old copy' {
+        $data = Join-Path $TestDrive 'ext data'
+        New-Item -ItemType Directory -Force "$data\extension" | Out-Null
+        [IO.File]::WriteAllText("$data\extension\pause.js", 'old')
+        $target = Copy-Extension "$root\extension" $data
+        $target | Should Be "$data\extension"
+        (Get-FileHash "$target\pause.js").Hash | Should Be (Get-FileHash "$root\extension\pause.js").Hash
+        Test-Path "$target\manifest.json" | Should Be $true
+    }
+}
