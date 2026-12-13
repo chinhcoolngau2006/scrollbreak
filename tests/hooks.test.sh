@@ -13,7 +13,7 @@ fails=0; total=0
 is() { total=$((total+1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (expected '$2', got '$3')"; fails=$((fails+1)); fi; }
 # Background calls can arrive late, so every case gets its own folder and log.
 reset() {
-  n=$((n+1)); app="$tmp/$n/scroll break test"; calls="$tmp/$n/calls.log"
+  n=$((n+1)); app="$tmp/$n/scroll break tài liệu 文档"; calls="$tmp/$n/calls.log"
   mkdir -p "$app"; cp "$here"/*.sh "$app/"; cp "$tmp/stub.ps1" "$app/window.ps1"; : > "$calls"
   rm -rf "$SCROLLBREAK_DATA"; mkdir -p "$S" "$H"
 }

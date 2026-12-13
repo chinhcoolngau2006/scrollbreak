@@ -57,7 +57,7 @@ public class MainForm : Form
 {
     readonly string folder = AppDomain.CurrentDomain.BaseDirectory;
     readonly Button button = new Button();
-    bool enabled;
+    bool enabled, broken;
 
     string ConfigPath { get { return Path.Combine(folder, "config.json"); } }
 
@@ -85,8 +85,8 @@ public class MainForm : Form
 
     void Reload()
     {
-        try { enabled = ConfigFile.IsEnabled(ConfigPath); button.Enabled = true; }
-        catch (Exception) { button.Enabled = false; button.Text = "config.json?"; button.BackColor = Color.Firebrick; return; }
+        try { enabled = ConfigFile.IsEnabled(ConfigPath); broken = false; }
+        catch (Exception) { broken = true; button.Text = "Hide"; button.BackColor = Color.Firebrick; return; }
         button.Text = enabled ? "ON" : "OFF";
         button.AccessibleName = enabled ? "scrollbreak is on. Press to turn off." : "scrollbreak is off. Press to turn on.";
         button.BackColor = enabled ? Color.FromArgb(22, 130, 70) : Color.FromArgb(95, 95, 100);
@@ -96,6 +96,7 @@ public class MainForm : Form
     {
         try
         {
+            if (broken) HideWindow();   // the window must never be stuck on screen
             ConfigFile.SetEnabled(ConfigPath, !enabled);
             Reload();
             if (!enabled) HideWindow();

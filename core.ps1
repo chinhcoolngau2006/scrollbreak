@@ -61,19 +61,28 @@ function Initialize-DataDir {
 }
 
 # Session files hold one line: "working <token>" or "waiting <tool>".
+# Hooks delete and replace these files at any moment, so never lock them.
+function Open-SharedRead([string]$Path) {
+    New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+}
+
 function Read-SessionFile([string]$Path) {
-    # A hook can delete or replace the file at any moment.
-    try { [IO.File]::ReadAllText($Path).Trim() } catch { '' }
+    try {
+        $reader = New-Object IO.StreamReader(Open-SharedRead $Path)
+        try { $reader.ReadToEnd().Trim() } finally { $reader.Dispose() }
+    } catch { '' }
 }
 
 function Test-SessionToken([string]$StateDir, [string]$Session, [string]$Token) {
     (Read-SessionFile "$StateDir\sessions\$Session") -ceq "working $Token"
 }
 
-function Test-AnyWorking([string]$StateDir, [datetime]$Now) {
-    # Sessions that crashed never remove their file, so old ones do not count.
+# Crashed sessions never remove their file. Working ones refresh it with every tool call,
+# so ignore files that are older than 30 minutes or than Claude itself.
+function Test-AnyWorking([string]$StateDir, [datetime]$Now, [datetime]$ClaudeStarted) {
     foreach ($file in @(Get-ChildItem -LiteralPath "$StateDir\sessions" -File -ErrorAction SilentlyContinue)) {
-        if (($Now - $file.LastWriteTime).TotalHours -lt 3 -and (Read-SessionFile $file.FullName).StartsWith('working ')) { return $true }
+        if ($file.LastWriteTime -lt $ClaudeStarted -or ($Now - $file.LastWriteTime).TotalMinutes -ge 30) { continue }
+        if ((Read-SessionFile $file.FullName).StartsWith('working ')) { return $true }
     }
     $false
 }
@@ -99,10 +108,14 @@ function Get-ShowDecision(
 function Get-HideDecision(
     [bool]$AnyWorking, [bool]$Force,
     [ValidateSet('none', 'hidden', 'visible')][string]$Window,
-    [ValidateSet('claude', 'scrollbreak', 'other')][string]$Front
+    [ValidateSet('claude', 'scrollbreak', 'other')][string]$Front,
+    [double]$IdleSeconds, [double]$WaitedSeconds
 ) {
     if ($Window -ne 'visible' -or ($AnyWorking -and -not $Force)) { return 'none' }
-    if ($Front -eq 'scrollbreak') { 'switch-then-hide' } else { 'hide' }
+    if ($Front -ne 'scrollbreak') { return 'hide' }
+    # The user may be typing in the window. Let them pause first, or the rest lands in Claude.
+    if (-not $Force -and $IdleSeconds -lt 1 -and $WaitedSeconds -lt 5) { return 'wait' }
+    'switch-then-hide'
 }
 
 # The browser loads the extension from its folder on every start, so it needs a short, permanent path.
@@ -127,16 +140,30 @@ function Get-NativeLibrary([string]$Source, [string]$DataDir) {
     $library
 }
 
-# Searching all processes is slow, so remember the browser. The start time guards against reused ids.
-function Save-BrowserId([string]$StateDir, [int]$Id) {
-    [IO.File]::WriteAllText("$StateDir\browser", "$Id $((Get-Process -Id $Id).StartTime.Ticks)")
+# Remembers a process in a file. The start time guards against reused ids.
+function Save-Process([string]$Path, [int]$Id) {
+    [IO.File]::WriteAllText($Path, "$Id $((Get-Process -Id $Id).StartTime.Ticks)")
 }
 
-function Get-CachedBrowser([string]$StateDir, [string]$Name) {
+function Get-SavedProcess([string]$Path, [string]$Name) {
     try {
-        $id, $ticks = [IO.File]::ReadAllText("$StateDir\browser").Trim() -split ' '
+        $id, $ticks = [IO.File]::ReadAllText($Path).Trim() -split ' '
         $process = Get-Process -Id ([int]$id) -ErrorAction Stop
         if ($process.ProcessName -eq $Name -and $process.StartTime.Ticks -eq [long]$ticks) { return [uint32]$id }
     } catch { }
     [uint32]0
+}
+
+# Hiding must work even when config.json is broken, or the window would be stuck on screen.
+function Get-HideConfig([string]$Path) {
+    try { Get-ScrollbreakConfig $Path }
+    catch { New-Object psobject -Property @{ browser = 'msedge'; terminal_app = 'claude'; problem = $_.Exception.Message } }
+}
+
+# Main processes of the browser that uses this profile, without its helpers.
+function Get-BrowserIds([string]$Browser, [string]$ProfileDir) {
+    Get-CimInstance Win32_Process -Filter "Name='$Browser.exe'" | Where-Object {
+        $_.CommandLine -and $_.CommandLine.IndexOf($ProfileDir, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+        $_.CommandLine -notlike '*--type=*'
+    } | ForEach-Object { [uint32]$_.ProcessId }
 }

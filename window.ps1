@@ -7,19 +7,12 @@ $ErrorActionPreference = 'Stop'
 $HIDE = 0; $SHOW = 5; $SHOW_NO_FOCUS = 8
 . "$PSScriptRoot\core.ps1"
 
-function Get-BrowserIds {
-    Get-CimInstance Win32_Process -Filter "Name='$($config.browser).exe'" | Where-Object {
-        $_.CommandLine -and $_.CommandLine.IndexOf("$profileDir", [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
-        $_.CommandLine -notlike '*--type=*'
-    } | ForEach-Object { [uint32]$_.ProcessId }
-}
-
 function Find-Browser {
-    $cached = Get-CachedBrowser $stateDir $config.browser
+    $cached = Get-SavedProcess $browserFile $config.browser
     if ($cached -and [ScrollbreakNative]::FindWindows($cached).Count) { return $cached }
     # A second launch exits after handing over, so prefer the process that owns windows.
-    foreach ($id in @(Get-BrowserIds)) {
-        if ([ScrollbreakNative]::FindWindows($id).Count) { Save-BrowserId $stateDir $id; return $id }
+    foreach ($id in @(Get-BrowserIds $config.browser $profileDir)) {
+        if ([ScrollbreakNative]::FindWindows($id).Count) { Save-Process $browserFile $id; return $id }
     }
     [uint32]0
 }
@@ -38,6 +31,14 @@ function Get-FrontApp([uint32]$Browser) {
     if ($Browser -and $id -eq $Browser) { return 'scrollbreak' }
     $process = Get-Process -Id $id -ErrorAction SilentlyContinue
     if ($process -and $process.ProcessName -eq $config.terminal_app) { 'claude' } else { 'other' }
+}
+
+# Sign-in happens in the same window, so hooks must leave it alone while setup is open.
+function Test-SetupRunning { [bool](Get-SavedProcess "$stateDir\setup" 'powershell') }
+
+function Get-ClaudeStart {
+    $first = Get-Process -Name $config.terminal_app -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1
+    if ($first) { $first.StartTime } else { Get-Date }
 }
 
 # One script at a time, so a launch can never finish after the hide that should follow it.
@@ -64,6 +65,7 @@ function Show-Windows([uint32]$Browser, [int]$Command) {
 
 # Returns $true when there is nothing left to do.
 function Step-Show {
+    if (Test-SetupRunning) { return $false }
     $script:config = Get-ScrollbreakConfig $configPath
     $facts = @{
         TokenValid   = Test-SessionToken $stateDir $Session $Token
@@ -82,7 +84,11 @@ function Step-Show {
     }
     switch ($decision) {
         'wait' { return $false }
-        'stop' { return $true }
+        'stop' {
+            # Opened by another session. Remember it, so closing it by hand counts for this prompt too.
+            if ($facts.TokenValid -and $facts.Window -eq 'visible') { [IO.File]::WriteAllText($shownFile, '') }
+            return $true
+        }
         'launch' { $script:browser = Start-Browser }
         'show-focus' {
             Show-Windows $script:browser $SHOW
@@ -94,48 +100,61 @@ function Step-Show {
     $true
 }
 
+# Returns $true when there is nothing left to do.
 function Step-Hide {
+    if (Test-SetupRunning) { return $true }
     $browser = Find-Browser
     $facts = @{
-        AnyWorking = Test-AnyWorking $stateDir (Get-Date)
-        Force      = [bool]$Force
-        Window     = Get-WindowState $browser
-        Front      = Get-FrontApp $browser
+        AnyWorking    = Test-AnyWorking $stateDir (Get-Date) (Get-ClaudeStart)
+        Force         = [bool]$Force
+        Window        = Get-WindowState $browser
+        Front         = Get-FrontApp $browser
+        IdleSeconds   = [ScrollbreakNative]::IdleSeconds()
+        WaitedSeconds = ((Get-Date) - $started).TotalSeconds
     }
     $decision = Get-HideDecision @facts
-    if ($decision -eq 'none') { return }
+    if ($decision -eq 'none') { return $true }
+    if ($decision -eq 'wait') { return $false }
     if ($decision -eq 'switch-then-hide') {
         $target = Get-Process -Name $config.terminal_app -ErrorAction SilentlyContinue |
             Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
         # Switch first: once the window in front is hidden, Windows refuses to change focus.
-        for ($i = 0; $target -and $i -lt 5 -and (Get-FrontApp $browser) -eq 'scrollbreak'; $i++) {
+        for ($i = 0; $target -and $i -lt 20 -and (Get-FrontApp $browser) -eq 'scrollbreak'; $i++) {
             [ScrollbreakNative]::Switch($target.MainWindowHandle)
             Start-Sleep -Milliseconds 100
         }
     }
     Show-Windows $browser $HIDE
+    $true
 }
 
 # Edge opens a placeholder window first and swaps it for the real one seconds later.
 function Test-BrowserStarting {
-    $id = Get-CachedBrowser $stateDir $config.browser
+    $id = Get-SavedProcess $browserFile $config.browser
     $id -and ((Get-Date) - (Get-Process -Id $id).StartTime).TotalSeconds -lt 15
 }
 
+function Write-Log([string]$Message) {
+    [IO.File]::AppendAllText((Join-Path (Get-DataDir) 'state\scrollbreak.log'), "$(Get-Date -Format s) $Action $Message`r`n")
+}
+
 try {
+    $started = Get-Date
     $dataDir = Initialize-DataDir
     $stateDir = Join-Path $dataDir 'state'
     $profileDir = Join-Path $dataDir 'profile'
     $configPath = "$PSScriptRoot\config.json"
-    $config = Get-ScrollbreakConfig $configPath
+    $browserFile = "$stateDir\browser"
+    if ($Action -eq 'hide') {
+        $config = Get-HideConfig $configPath
+        if ($config.problem) { Write-Log $config.problem }
+    } else {
+        $config = Get-ScrollbreakConfig $configPath
+    }
     Add-Type -Path (Get-NativeLibrary "$PSScriptRoot\native.cs" $dataDir)
 
     if ($Action -eq 'hide') {
-        Invoke-Locked { Step-Hide }
-        while (Test-BrowserStarting) {
-            Start-Sleep -Milliseconds 200
-            Invoke-Locked { Step-Hide }
-        }
+        while (-not (Invoke-Locked { Step-Hide }) -or (Test-BrowserStarting)) { Start-Sleep -Milliseconds 150 }
     } else {
         $shownFile = "$stateDir\shown\$Session"
         Start-Sleep -Seconds $config.open_delay_seconds
@@ -144,9 +163,6 @@ try {
         while ((Get-Date) -lt $giveUp -and -not (Invoke-Locked { Step-Show })) { Start-Sleep -Milliseconds 500 }
     }
 } catch {
-    try {
-        $log = Join-Path (Get-DataDir) 'state\scrollbreak.log'
-        [IO.File]::AppendAllText($log, "$(Get-Date -Format s) $Action $($_.Exception.Message)`r`n")
-    } catch { }
+    try { Write-Log $_.Exception.Message } catch { }
 }
 exit 0

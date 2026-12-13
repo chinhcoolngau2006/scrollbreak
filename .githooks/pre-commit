@@ -7,7 +7,7 @@ blocked=0
 while IFS= read -r -d '' file; do
   if printf '%s\n' "$file" | grep -qE -e "$private"; then
     echo "Blocked: $file holds private local data." >&2; blocked=1
-  elif git show ":$file" | grep -qaE -e "$secrets"; then
+  elif git show ":$file" | tr -d '\000' | grep -qaE -e "$secrets"; then
     echo "Blocked: $file looks like it contains a secret." >&2; blocked=1
   fi
 done < <(git diff --cached --name-only --diff-filter=ACMR -z)

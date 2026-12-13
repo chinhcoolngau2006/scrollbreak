@@ -50,17 +50,17 @@ function Wait-For([scriptblock]$Test, [double]$Seconds = $Timeout) {
 function Send-Hook([string]$Script, [string]$Event, [string]$Session = 's1', [string]$Tool = '') {
     "{`"session_id`":`"$Session`",`"hook_event_name`":`"$Event`",`"tool_name`":`"$Tool`"}" | & $bash "$app\$Script"
 }
-Add-Type -Namespace SbTest -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);'
+Add-Type -Namespace SbTest -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);'
 function Get-AppButtonElement {
     $exe.Refresh()
     if ($exe.MainWindowHandle -eq 0) { return }
     $all = [Windows.Automation.AutomationElement]::FromHandle($exe.MainWindowHandle).FindAll("Descendants", [Windows.Automation.Condition]::TrueCondition)
-    $all | Where-Object { "ON", "OFF" -contains $_.Current.Name } | Select-Object -First 1
+    $all | Where-Object { "ON", "OFF", "Hide" -contains $_.Current.Name } | Select-Object -First 1
 }
 function Get-AppButton { $b = Get-AppButtonElement; if ($b) { $b.Current.Name } }
 function Push-AppButton {
     $clickMessage = 0x00F5
-    [void][SbTest.Win]::SendMessage([IntPtr](Get-AppButtonElement).Current.NativeWindowHandle, $clickMessage, 0, 0)
+    [void][SbTest.Win]::PostMessage([IntPtr](Get-AppButtonElement).Current.NativeWindowHandle, $clickMessage, 0, 0)
     Start-Sleep -Milliseconds 400
 }
 function Set-ClaudeFront {
@@ -133,14 +133,52 @@ try {
     Check "app ON: next prompt shows the window" (Wait-For { (Get-State) -eq "visible" })
     Stop-Process -Id $exe.Id; Send-Hook stop.sh Stop; [void](Wait-For { (Get-State) -eq "hidden" } 10)
 
+    Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit s2; [void](Wait-For { (Get-State) -eq "visible" })
+    Send-Hook start.sh UserPromptSubmit s1; Start-Sleep 6
+    foreach ($w in @(Get-TestWindows)) { [ScrollbreakNative]::Close($w) }; [void](Wait-For { (Get-State) -eq "none" } 10)
+    Set-ClaudeFront; Send-Hook stop.sh PermissionRequest s1 Bash; Send-Hook start.sh PostToolUse s1 Bash
+    Check "opened by another session, closed by hand: stays closed" (-not (Wait-For { (Get-State) -ne "none" } 10))
+    Send-Hook stop.sh Stop s2; Send-Hook stop.sh Stop s1
+
+    Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit; [void](Wait-For { (Get-State) -eq "visible" })
+    [IO.File]::WriteAllText("$data\state\sessions\crashed", "working x")
+    (Get-Item "$data\state\sessions\crashed").LastWriteTime = (Get-Date).AddMinutes(-40)
+    Send-Hook stop.sh Stop
+    Check "a crashed session does not keep the window open" (Wait-For { (Get-State) -eq "hidden" } 10)
+    Remove-Item "$data\state\sessions\crashed"
+
+    Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit; [void](Wait-For { (Get-State) -eq "visible" })
+    Save-Process "$data\state\setup" $PID
+    Send-Hook stop.sh Stop; Start-Sleep 5
+    Check "setup in progress: nothing hides the window" ((Get-State) -eq "visible")
+    Remove-Item "$data\state\setup"; Send-Hook stop.sh Stop
+    Check "setup finished: hiding works again" (Wait-For { (Get-State) -eq "hidden" } 10)
+
     Set-Config $false; Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit
     Check 'disabled: nothing appears' (-not (Wait-For { (Get-State) -eq 'visible' } 9))
     Send-Hook stop.sh Stop; Start-Sleep 3
     Check 'no errors logged so far' (-not (Test-Path "$data\state\scrollbreak.log"))
+    Set-Config; Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit; [void](Wait-For { (Get-State) -eq "visible" })
     [IO.File]::WriteAllText("$app\config.json", '{"urls": [')
+    Send-Hook stop.sh Stop
+    Check "broken config: the window still hides" (Wait-For { (Get-State) -eq "hidden" } 10)
     Send-Hook start.sh UserPromptSubmit
     Check 'broken config: error is logged' (Wait-For { Test-Path "$data\state\scrollbreak.log" } 10)
     Check 'broken config: nothing appears' ((Get-State) -ne 'visible')
+
+    foreach ($w in @(Get-TestWindows)) { [ScrollbreakNative]::Show($w, 5) }
+    $exe = Start-Process "$app\scrollbreak.exe" -PassThru
+    [void](Wait-For { (Get-AppButton) -eq "Hide" } 15); Push-AppButton
+    Check "broken config: the app can still hide the window" (Wait-For { (Get-State) -eq "hidden" } 10)
+    Stop-Process -Id $exe.Id -Force
+
+    Set-Config
+    $setup = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Work\setup.out" -RedirectStandardError "$Work\setup.err" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$app\setup.ps1`""
+    $opened = Wait-For { (Get-State) -eq "visible" -and (Test-Path "$data\state\setup") } 120
+    Check "setup opens the browser and marks itself" $opened
+    if (-not $opened) { Get-Content "$Work\setup.out", "$Work\setup.err" }
+    Start-Sleep 16; foreach ($w in @(Get-TestWindows)) { [ScrollbreakNative]::Close($w) }
+    Check "closing the window ends setup and the browser" (Wait-For { $setup.HasExited -and -not @(Get-TestBrowserIds).Count -and -not (Test-Path "$data\state\setup") } 60)
 } finally {
     Remove-Item "$data\state\sessions\*" -ErrorAction SilentlyContinue
     if ($exe -and -not $exe.HasExited) { Stop-Process -Id $exe.Id -Force }

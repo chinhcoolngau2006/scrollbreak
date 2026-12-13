@@ -62,13 +62,19 @@ After every `stop.sh` run, the window hides if no session is marked working.
 
 **Several sessions.** The window stays up while at least one session is working. **(my call)** A permission request follows the same rule: if another session is still working, the window stays.
 
+**Typing when Claude finishes.** **(added after review)** If you are using the window, it waits for a 1-second pause, up to 5 seconds, before it switches to Claude, so the rest of your typing does not land there. The off button does not wait.
+
+**Setup.** **(added after review)** While `setup.ps1` is open, hooks leave the window alone, so it never vanishes during sign-in.
+
+**Broken config.** **(added after review)** Hiding still works when `config.json` is broken.
+
 **On/off app.** One button shows ON or OFF and flips `"enabled"` in `config.json`. Turning it off hides the window at once, even while Claude is working. Turning it on takes effect at the next prompt. Closing the app changes nothing. It is built on your PC with the compiler included in Windows, so nothing is downloaded.
 
 **Privacy.** Hook input can contain API keys, because it includes prompts and tool output. scrollbreak reads three fields from it (`session_id`, `hook_event_name`, `tool_name`) and never stores or logs the rest. It makes no network requests of its own. A commit guard blocks secrets and sign-in data.
 
 **You close the window yourself.** **(my call)** It stays closed until the next prompt, then opens again with three fresh tabs.
 
-**Crashed sessions.** **(my call)** Session files older than 3 hours are ignored.
+**Crashed sessions.** **(changed after review)** Session files older than 30 minutes, or older than the running Claude app, are ignored.
 
 **Errors.** **(my call)** Problems go to `state/scrollbreak.log`. Claude is never interrupted.
 

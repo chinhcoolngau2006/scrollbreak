@@ -26,7 +26,9 @@ Send Claude a prompt. If Claude is still working after 8 seconds, the window app
 
 Open `scrollbreak.exe` to turn it on or off. OFF hides the window at once. ON takes effect at your next prompt. Closing the app changes nothing.
 
-The window waits until you have not touched the mouse or keyboard for 2 seconds, so it never interrupts your typing. If you are in another app, it appears without taking focus.
+The window waits until you have not touched the mouse or keyboard for 2 seconds before it takes focus, so it does not interrupt your typing. If you are in another app, it appears without taking focus.
+
+If you are typing in the window when Claude finishes, it waits for a 1-second pause, up to 5 seconds, before it switches back.
 
 ## Config
 
@@ -80,6 +82,8 @@ Claude Code sends each hook a JSON object. `session_id` identifies the conversat
 - The browser keeps using memory while hidden.
 - Videos also pause when another window fully covers this one.
 - If Claude finishes within seconds of the browser's first start, the window can flash once.
+- When the browser starts, it can take focus a moment after you switched to another app.
+- If Claude crashes, its session can keep the window open for up to 30 minutes when another session is in use.
 
 ## Problems
 

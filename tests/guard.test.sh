@@ -29,4 +29,10 @@ try_commit profile/Cookies x;                         check "browser profile is 
 try_commit state/scrollbreak.log x;                   check "state is blocked" blocked "$RESULT"
 try_commit .env A=1;                                  check ".env is blocked" blocked "$RESULT"
 try_commit settings.json.bak '{}';                    check "settings backup is blocked" blocked "$RESULT"
+# Windows PowerShell often saves text as UTF-16, which puts a zero byte after every letter.
+rm -rf "$tmp/repo"; git init -q "$tmp/repo"; cd "$tmp/repo" || exit 1
+git config user.name t; git config user.email t@localhost; git config core.hooksPath "$here/.githooks"
+printf "key=%s" "$key" | sed "s/./&\x00/g" > notes.txt; git add notes.txt
+git commit -q -m x >/dev/null 2>&1 && r=allowed || r=blocked
+check "key in a UTF-16 file is blocked" blocked "$r"
 echo "$fails failed"; [ "$fails" -eq 0 ]

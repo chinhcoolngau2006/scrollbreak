@@ -92,21 +92,24 @@ Describe 'Get-ShowDecision' {
 }
 
 Describe 'Get-HideDecision' {
-    # any working, force, window, front, expected
+    # any working, force, window, front, idle seconds, waited seconds, expected
     $cases = @(
-        @($true,  $false, 'visible', 'scrollbreak', 'none'),
-        @($false, $false, 'hidden',  'scrollbreak', 'none'),
-        @($false, $false, 'none',    'claude',      'none'),
-        @($false, $false, 'visible', 'scrollbreak', 'switch-then-hide'),
-        @($false, $false, 'visible', 'claude',      'hide'),
-        @($false, $false, 'visible', 'other',       'hide'),
-        @($true,  $true,  'visible', 'scrollbreak', 'switch-then-hide'),
-        @($true,  $true,  'visible', 'other',       'hide'),
-        @($true,  $true,  'none',    'other',       'none')
+        @($true,  $false, 'visible', 'scrollbreak', 9,   0,   'none'),
+        @($false, $false, 'hidden',  'scrollbreak', 9,   0,   'none'),
+        @($false, $false, 'none',    'claude',      9,   0,   'none'),
+        @($false, $false, 'visible', 'scrollbreak', 1,   0,   'switch-then-hide'),
+        @($false, $false, 'visible', 'scrollbreak', 0.9, 0,   'wait'),
+        @($false, $false, 'visible', 'scrollbreak', 0.9, 4.9, 'wait'),
+        @($false, $false, 'visible', 'scrollbreak', 0.1, 5,   'switch-then-hide'),
+        @($false, $false, 'visible', 'claude',      0,   0,   'hide'),
+        @($false, $false, 'visible', 'other',       0,   0,   'hide'),
+        @($true,  $true,  'visible', 'scrollbreak', 0,   0,   'switch-then-hide'),
+        @($true,  $true,  'visible', 'other',       0,   0,   'hide'),
+        @($true,  $true,  'none',    'other',       0,   0,   'none')
     )
     foreach ($c in $cases) {
-        It "working=$($c[0]) force=$($c[1]) window=$($c[2]) front=$($c[3]) -> $($c[4])" {
-            Get-HideDecision -AnyWorking $c[0] -Force $c[1] -Window $c[2] -Front $c[3] | Should Be $c[4]
+        It "working=$($c[0]) force=$($c[1]) window=$($c[2]) front=$($c[3]) idle=$($c[4]) waited=$($c[5]) -> $($c[6])" {
+            Get-HideDecision -AnyWorking $c[0] -Force $c[1] -Window $c[2] -Front $c[3] -IdleSeconds $c[4] -WaitedSeconds $c[5] | Should Be $c[6]
         }
     }
 }
@@ -125,14 +128,22 @@ Describe 'Session files' {
     It 'rejects another token' { Set-Session 's1' 'working abc'; Test-SessionToken $state 's1' 'ab' | Should Be $false }
     It 'rejects a waiting session' { Set-Session 's1' 'waiting abc'; Test-SessionToken $state 's1' 'abc' | Should Be $false }
     It 'rejects a missing session' { Test-SessionToken $state 's1' 'abc' | Should Be $false }
-    It 'counts a session aged 2 h 59 min' { Set-Session 's1' 'working a' '02:59:00'; Test-AnyWorking $state (Get-Date) | Should Be $true }
-    It 'ignores a session aged 3 h 1 min' { Set-Session 's1' 'working a' '03:01:00'; Test-AnyWorking $state (Get-Date) | Should Be $false }
-    It 'ignores waiting sessions' { Set-Session 's1' 'waiting Bash'; Test-AnyWorking $state (Get-Date) | Should Be $false }
+    $long = [datetime]::MinValue
+    It 'counts a session aged 29 min' { Set-Session 's1' 'working a' '00:29:00'; Test-AnyWorking $state (Get-Date) $long | Should Be $true }
+    It 'ignores a session aged 31 min' { Set-Session 's1' 'working a' '00:31:00'; Test-AnyWorking $state (Get-Date) $long | Should Be $false }
+    It 'ignores a session from before Claude started' { Set-Session 's1' 'working a' '00:10:00'; Test-AnyWorking $state (Get-Date) (Get-Date).AddMinutes(-5) | Should Be $false }
+    It 'counts a session from after Claude started' { Set-Session 's1' 'working a' '00:04:00'; Test-AnyWorking $state (Get-Date) (Get-Date).AddMinutes(-5) | Should Be $true }
+    It 'never blocks a hook from deleting a file it is reading' {
+        Set-Session 's1' 'working a'
+        $open = Open-SharedRead "$state\sessions\s1"
+        try { { Remove-Item "$state\sessions\s1" -ErrorAction Stop } | Should Not Throw } finally { $open.Dispose() }
+    }
+    It 'ignores waiting sessions' { Set-Session 's1' 'waiting Bash'; Test-AnyWorking $state (Get-Date) ([datetime]::MinValue) | Should Be $false }
     It 'finds one working session among waiting ones' {
         Set-Session 's1' 'waiting Bash'; Set-Session 's2' 'working b'
-        Test-AnyWorking $state (Get-Date) | Should Be $true
+        Test-AnyWorking $state (Get-Date) ([datetime]::MinValue) | Should Be $true
     }
-    It 'handles a missing folder' { Test-AnyWorking (Join-Path $TestDrive 'nope') (Get-Date) | Should Be $false }
+    It 'handles a missing folder' { Test-AnyWorking (Join-Path $TestDrive 'nope') (Get-Date) ([datetime]::MinValue) | Should Be $false }
 }
 
 Describe 'Copy-Extension' {
@@ -176,23 +187,23 @@ Describe 'Get-NativeLibrary' {
     }
 }
 
-Describe 'Browser id cache' {
-    $state = Join-Path $TestDrive 'cache'
-    New-Item -ItemType Directory -Force $state | Out-Null
+Describe 'Remembered processes' {
+    $file = Join-Path $TestDrive 'mark'
     $me = Get-Process -Id $PID
-    It 'returns 0 without a cache' { Get-CachedBrowser $state $me.ProcessName | Should Be 0 }
-    It 'returns a running browser' {
-        Save-BrowserId $state $PID
-        Get-CachedBrowser $state $me.ProcessName | Should Be $PID
-    }
-    It 'rejects a process with another name' { Get-CachedBrowser $state 'msedge' | Should Be 0 }
-    It 'rejects a reused process id' {
-        [IO.File]::WriteAllText("$state\browser", "$PID 123")
-        Get-CachedBrowser $state $me.ProcessName | Should Be 0
-    }
-    It 'rejects a damaged cache' {
-        [IO.File]::WriteAllText("$state\browser", 'x')
-        Get-CachedBrowser $state $me.ProcessName | Should Be 0
+    It 'returns 0 without a file' { Get-SavedProcess $file $me.ProcessName | Should Be 0 }
+    It 'returns a running process' { Save-Process $file $PID; Get-SavedProcess $file $me.ProcessName | Should Be $PID }
+    It 'rejects a process with another name' { Get-SavedProcess $file 'msedge' | Should Be 0 }
+    It 'rejects a reused process id' { [IO.File]::WriteAllText($file, "$PID 123"); Get-SavedProcess $file $me.ProcessName | Should Be 0 }
+    It 'rejects a damaged file' { [IO.File]::WriteAllText($file, 'x'); Get-SavedProcess $file $me.ProcessName | Should Be 0 }
+}
+
+Describe 'Get-HideConfig' {
+    It 'uses a good config' { (Get-HideConfig (New-ConfigFile 'g.json' '{"urls":["https://a.test"],"browser":"chrome"}')).browser | Should Be 'chrome' }
+    It 'falls back to the defaults when the config is broken' {
+        $c = Get-HideConfig (New-ConfigFile 'b.json' '{"urls": [')
+        $c.browser | Should Be 'msedge'
+        $c.terminal_app | Should Be 'claude'
+        $c.problem | Should Not BeNullOrEmpty
     }
 }
 
