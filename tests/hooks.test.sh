@@ -67,4 +67,16 @@ for bad in "$(ev ../../x UserPromptSubmit)" "" "not json" "{}"; do
   reset; run start.sh "$bad"; run stop.sh "$bad"
   is "bad input writes nothing: '${bad:0:24}'" "" "$(ls "$S")"; is "bad input calls nothing: '${bad:0:24}'" "" "$(calls_after 0)"
 done
+log="$SCROLLBREAK_DATA/state/scrollbreak.log"
+reset; run start.sh "not json $key"; run stop.sh "{\"session_id\":\"../x\"}"
+is "malformed input is logged" 2 "$(grep -c "not understood" "$log" 2>/dev/null | tr -d " ")"
+is "malformed input itself is not logged" 0 "$(grep -rlF "$key" "$tmp" | wc -l | tr -d " ")"
+
+reset; echo "waiting Bash" > "$S/s1"; big="$(head -c 3000000 /dev/zero | tr "\\0" x)"
+printf "{\"session_id\":\"s1\",\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Bash\",\"tool_response\":\"%s\"}" "$big" > "$tmp/big.json"; big=
+cat "$tmp/big.json" | bash "$app/start.sh"; codes="${PIPESTATUS[*]}"
+is "3 MB of input is read to the end" "0 0" "$codes"; is "3 MB of input still works" working "$(state s1 | cut -d" " -f1)"; calls_after 1 >/dev/null
+
+reset; cd "$app"; printf "%s" "$(ev s1 UserPromptSubmit)" | bash start.sh; cd "$here"
+is "works when started from its own folder" working "$(state s1 | cut -d" " -f1)"; is "and still calls window.ps1" show "$(calls_after 1 | cut -d" " -f1)"
 echo "$total checks, $fails failed"; [ "$fails" -eq 0 ]

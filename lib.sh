@@ -1,26 +1,37 @@
-# Shared by start.sh and stop.sh. Hook input can hold prompts and secrets:
-# only three fields are ever read from it, and nothing else is stored or logged.
-sb_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Shared by start.sh and stop.sh. These run on every prompt and tool call, so they use
+# Bash itself wherever possible: starting a program costs far more here than on Linux.
+#
+# Hook input can hold prompts and secrets. Only three fields are ever read from it,
+# and nothing else is stored, logged or passed on.
+LC_ALL=C
 sb_data="${SCROLLBREAK_DATA:-$USERPROFILE/.scrollbreak}"
-sb_data="$(cygpath -u "$sb_data")"
+sb_data="${sb_data//\\//}"
 sb_sessions="$sb_data/state/sessions"
 sb_shown="$sb_data/state/shown"
 
 # First match wins: Claude Code puts its own fields before tool input.
 # Quotes inside prompts arrive escaped, so they never match.
-sb_field() {
-  printf '%s' "$SB_INPUT" | grep -oE "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -n 1 | sed -E 's/^.*:[[:space:]]*"([^"]*)"$/\1/'
+sb_field() { # name, variable
+  local pattern="\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\""
+  if [[ "$SB_INPUT" =~ $pattern ]]; then printf -v "$2" %s "${BASH_REMATCH[1]}"; else printf -v "$2" %s ''; fi
 }
 
 sb_init() {
-  SB_INPUT="$(cat)"
-  SB_SESSION="$(sb_field session_id)"
-  SB_EVENT="$(sb_field hook_event_name)"
-  SB_TOOL="$(sb_field tool_name)"
+  # The fields come first, so the start is enough. The rest is read and dropped,
+  # because closing the pipe early would look like an error to Claude Code.
+  if IFS= read -r -d '' -N 16384 SB_INPUT; then cat >/dev/null; fi
+  sb_field session_id SB_SESSION
+  sb_field hook_event_name SB_EVENT
+  sb_field tool_name SB_TOOL
   SB_INPUT=
-  [[ "$SB_SESSION" =~ ^[A-Za-z0-9_-]+$ && -n "$SB_EVENT" ]] || return 1
-  mkdir -p "$sb_sessions" "$sb_shown"
-  [ -e "$sb_data/.gitignore" ] || echo '*' > "$sb_data/.gitignore"
+  if [ ! -d "$sb_sessions" ] || [ ! -d "$sb_shown" ] || [ ! -e "$sb_data/.gitignore" ]; then
+    mkdir -p "$sb_sessions" "$sb_shown"
+    echo '*' > "$sb_data/.gitignore"
+  fi
+  if [[ ! "$SB_SESSION" =~ ^[A-Za-z0-9_-]+$ || -z "$SB_EVENT" ]]; then
+    printf '%(%Y-%m-%dT%H:%M:%S)T hook input not understood\n' -1 >> "$sb_data/state/scrollbreak.log"
+    return 1
+  fi
 }
 
 sb_write() { # session, line
@@ -30,7 +41,7 @@ sb_write() { # session, line
 
 sb_window() {
   powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden \
-    -File "$(cygpath -w "$sb_dir/window.ps1")" "$@" </dev/null >/dev/null 2>&1 &
+    -File "$sb_dir/window.ps1" "$@" </dev/null >/dev/null 2>&1 &
   disown
 }
 

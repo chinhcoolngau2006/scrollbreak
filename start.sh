@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Hook: Claude started working, or an approved tool finished.
 exec >/dev/null 2>&1
-. "$(dirname "$0")/lib.sh"
+case "$0" in *[/\\]*) sb_dir="${0%[/\\]*}" ;; *) sb_dir=. ;; esac
+. "$sb_dir/lib.sh"
 sb_init || exit 0
 
 if [ "$SB_EVENT" = UserPromptSubmit ]; then
