@@ -6,7 +6,7 @@ function Get-ScrollbreakConfig([string]$Path) {
         enabled            = $true
         browser            = 'msedge'
         terminal_app       = 'claude'
-        open_delay_seconds = 8
+        open_delay_seconds = 3
         window             = New-Object psobject -Property @{ width = 1000; height = 780 }
     }
     foreach ($name in $defaults.Keys) {

@@ -24,7 +24,7 @@ The second one opens the scrollbreak browser so you can sign in. Close that wind
 
 ## Use it
 
-Send Claude a prompt. If Claude is still working after 8 seconds, the window appears.
+Send Claude a prompt. If Claude is still working after 3 seconds, the window appears.
 
 Open **scrollbreak** on the desktop to turn it on or off. OFF hides the window at once. ON takes effect at your next prompt. Closing the app changes nothing.
 

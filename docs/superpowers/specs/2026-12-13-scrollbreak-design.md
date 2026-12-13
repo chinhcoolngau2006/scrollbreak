@@ -29,7 +29,7 @@ Fill the time while Claude Code works with short videos, and stop the moment Cla
 
 | Claude Code event | Script | Result |
 |-------------------|--------|--------|
-| `UserPromptSubmit` | `start.sh` | Session is marked working. Window appears after 8 seconds if it is still working. |
+| `UserPromptSubmit` | `start.sh` | Session is marked working. Window appears after 3 seconds if it is still working. |
 | `PermissionRequest` | `stop.sh` | Session is marked waiting. |
 | `PreToolUse`, only for `AskUserQuestion` and `ExitPlanMode` | `stop.sh` | **(added while planning)** Claude is asking you a question or showing a plan. Session is marked waiting. |
 | `PostToolUse`, `PostToolUseFailure` | `start.sh` | If the session was waiting on that tool, it is marked working again and the 8 seconds restart. Otherwise nothing happens. |

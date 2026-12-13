@@ -11,11 +11,11 @@ Describe 'Get-ScrollbreakConfig' {
     It 'reads the shipped config' {
         $c = Get-ScrollbreakConfig "$root\config.json"
         $c.urls.Count | Should Be 3
-        $c.open_delay_seconds | Should Be 8
+        $c.open_delay_seconds | Should Be 3
     }
-    It 'defaults the delay to 8 and enabled to true' {
+    It 'defaults the delay to 3 and enabled to true' {
         $c = Get-ScrollbreakConfig (New-ConfigFile 'min.json' '{"urls":["https://a.test"],"browser":"msedge","terminal_app":"claude"}')
-        $c.open_delay_seconds | Should Be 8
+        $c.open_delay_seconds | Should Be 3
         $c.enabled | Should Be $true
     }
     It 'keeps enabled false' {
