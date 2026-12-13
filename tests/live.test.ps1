@@ -1,0 +1,123 @@
+# Drives the real scripts with real windows. Leave the mouse and keyboard alone while it runs.
+# Uses a copy of the project, a throwaway browser profile and example.com.
+param([string]$Work = (Join-Path $env:TEMP 'sb-live'), [int]$Timeout = 45)
+$root = Split-Path $PSScriptRoot -Parent
+$bash = 'C:\Program Files\Git\bin\bash.exe'
+if (Test-Path $Work) { throw "$Work already exists." }
+$app = "$Work\app dir"; $data = "$Work\data"
+New-Item -ItemType Directory -Force $app | Out-Null
+Copy-Item "$root\*.sh", "$root\*.ps1", "$root\*.cs", "$root\config.json" $app
+Copy-Item "$root\extension" $app -Recurse
+$env:SCROLLBREAK_DATA = $data
+. "$root\core.ps1"
+if (Test-Path "$root\native.cs") { Add-Type -Path "$root\native.cs" }
+
+$script:failed = 0; $script:count = 0
+function Check([string]$Name, [bool]$Ok) {
+    $script:count++
+    if ($Ok) { "ok   $Name" } else { $script:failed++; "FAIL $Name [window=$(Get-State) front=$(Get-Front)]" }
+}
+function Set-Config([bool]$Enabled = $true) {
+    $c = Get-Content "$root\config.json" -Raw | ConvertFrom-Json
+    $c.enabled = $Enabled; $c.urls = @('https://example.com/'); $c.open_delay_seconds = 3
+    [IO.File]::WriteAllText("$app\config.json", ($c | ConvertTo-Json -Depth 5))
+}
+function Get-TestBrowserIds {
+    @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" |
+        Where-Object { $_.CommandLine -like "*$data\profile*" -and $_.CommandLine -notlike '*--type=*' } |
+        ForEach-Object { [uint32]$_.ProcessId })
+}
+function Get-TestWindows { foreach ($id in @(Get-TestBrowserIds)) { [ScrollbreakNative]::FindWindows($id) } }
+function Get-State {
+    try {
+        $w = @(Get-TestWindows)
+        if (-not $w.Count) { 'none' } elseif (@($w | Where-Object { [ScrollbreakNative]::IsVisible($_) }).Count) { 'visible' } else { 'hidden' }
+    } catch { 'none' }
+}
+function Get-Front {
+    try {
+        $id = [ScrollbreakNative]::ProcessOf([ScrollbreakNative]::Front())
+        if (@(Get-TestBrowserIds) -contains $id) { 'scrollbreak' } else { (Get-Process -Id $id).ProcessName }
+    } catch { 'unknown' }
+}
+function Wait-For([scriptblock]$Test, [double]$Seconds = $Timeout) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    do { if (& $Test) { return $true }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $end)
+    $false
+}
+function Send-Hook([string]$Script, [string]$Event, [string]$Session = 's1', [string]$Tool = '') {
+    "{`"session_id`":`"$Session`",`"hook_event_name`":`"$Event`",`"tool_name`":`"$Tool`"}" | & $bash "$app\$Script"
+}
+function Set-ClaudeFront {
+    $h = (Get-Process claude | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle
+    if ('ScrollbreakNative' -as [type]) { [ScrollbreakNative]::Switch($h) }
+    Start-Sleep -Milliseconds 500
+}
+
+try {
+    Set-Config; Set-ClaudeFront
+    Send-Hook start.sh UserPromptSubmit
+    Check 'first prompt opens the window in front' (Wait-For { (Get-State) -eq 'visible' -and (Get-Front) -eq 'scrollbreak' })
+    if ($script:failed) { 'Nothing else can be tested without a window.'; return }
+    Send-Hook stop.sh Stop; $t = Get-Date
+    Check 'stop hides the window and returns to Claude' (Wait-For { (Get-State) -eq 'hidden' -and (Get-Front) -eq 'claude' } 10)
+    "     took about $([math]::Round(((Get-Date) - $t).TotalSeconds, 1)) s"
+
+    Send-Hook start.sh UserPromptSubmit; Start-Sleep 1; Send-Hook stop.sh Stop
+    Check 'a short reply never shows the window' (-not (Wait-For { (Get-State) -eq 'visible' } 8))
+
+    Send-Hook start.sh UserPromptSubmit
+    Check 'second prompt shows the hidden window in front' (Wait-For { (Get-State) -eq 'visible' -and (Get-Front) -eq 'scrollbreak' })
+    Send-Hook stop.sh PermissionRequest s1 Bash
+    Check 'permission hides the window' (Wait-For { (Get-State) -eq 'hidden' -and (Get-Front) -eq 'claude' } 10)
+    Send-Hook start.sh PostToolUse s1 Bash
+    Check 'approved tool brings it back' (Wait-For { (Get-State) -eq 'visible' })
+
+    Send-Hook start.sh UserPromptSubmit s2; Send-Hook stop.sh Stop s1; Start-Sleep 4
+    Check 'window stays while another session works' ((Get-State) -eq 'visible')
+    Send-Hook stop.sh Stop s2
+    Check 'window hides after the last session' (Wait-For { (Get-State) -eq 'hidden' } 10)
+
+    $form = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile', '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = 'scrollbreak test'; `$f.TopMost = `$false; [void]`$f.ShowDialog()" -WindowStyle Minimized
+    [void](Wait-For { $form.Refresh(); $form.MainWindowHandle -ne 0 -and $form.MainWindowTitle -eq 'scrollbreak test' } 15)
+    [ScrollbreakNative]::Switch($form.MainWindowHandle); Start-Sleep 1
+    $before = Get-Front
+    Send-Hook start.sh UserPromptSubmit
+    $shown = Wait-For { (Get-State) -eq 'visible' }
+    Check 'another app in front: window appears without taking focus' ($shown -and $before -ne 'claude' -and (Get-Front) -eq $before)
+    Send-Hook stop.sh Stop
+    Check 'another app in front: hiding leaves focus there' ((Wait-For { (Get-State) -eq 'hidden' } 10) -and (Get-Front) -eq $before)
+    Stop-Process -Id $form.Id -Force; Start-Sleep 1; Set-ClaudeFront
+
+    Send-Hook start.sh UserPromptSubmit; [void](Wait-For { (Get-State) -eq 'visible' })
+    foreach ($w in @(Get-TestWindows)) { [ScrollbreakNative]::Close($w) }
+    Check 'closing by hand removes the window' (Wait-For { (Get-State) -eq 'none' } 10)
+    Set-ClaudeFront; Send-Hook stop.sh PermissionRequest s1 Bash; Send-Hook start.sh PostToolUse s1 Bash
+    Check 'closed by hand: stays closed for this prompt' (-not (Wait-For { (Get-State) -ne 'none' } 10))
+    Send-Hook start.sh UserPromptSubmit
+    Check 'closed by hand: next prompt opens it' (Wait-For { (Get-State) -eq 'visible' })
+
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$app\window.ps1" -Action hide
+    Check 'plain hide respects a working session' ((Get-State) -eq 'visible')
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$app\window.ps1" -Action hide -Force
+    Check 'forced hide works while Claude is working' ((Get-State) -eq 'hidden')
+
+    Set-Config $false; Set-ClaudeFront; Send-Hook start.sh UserPromptSubmit
+    Check 'disabled: nothing appears' (-not (Wait-For { (Get-State) -eq 'visible' } 9))
+    Send-Hook stop.sh Stop; Start-Sleep 3
+    Check 'no errors logged so far' (-not (Test-Path "$data\state\scrollbreak.log"))
+    [IO.File]::WriteAllText("$app\config.json", '{"urls": [')
+    Send-Hook start.sh UserPromptSubmit
+    Check 'broken config: error is logged' (Wait-For { Test-Path "$data\state\scrollbreak.log" } 10)
+    Check 'broken config: nothing appears' ((Get-State) -ne 'visible')
+} finally {
+    Remove-Item "$data\state\sessions\*" -ErrorAction SilentlyContinue
+    if ($form -and -not $form.HasExited) { Stop-Process -Id $form.Id -Force }
+    Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$data\profile*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    # Files stay locked for a moment after the browser and the scripts exit.
+    for ($i = 0; (Test-Path $Work) -and $i -lt 15; $i++) { Start-Sleep 1; Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
+    "$($script:count) checks, $($script:failed) failed"
+}
+exit $script:failed
