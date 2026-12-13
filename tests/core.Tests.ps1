@@ -66,3 +66,71 @@ Describe 'Initialize-DataDir' {
     It 'defaults to the home folder' { Get-DataDir | Should Be (Join-Path $env:USERPROFILE '.scrollbreak') }
     $env:SCROLLBREAK_DATA = $old
 }
+
+Describe 'Get-ShowDecision' {
+    # token, enabled, window, front, idle seconds, already shown, expected
+    $cases = @(
+        @($false, $true,  'hidden',  'claude',      9,   $false, 'stop'),
+        @($true,  $false, 'hidden',  'claude',      9,   $false, 'stop'),
+        @($true,  $true,  'visible', 'claude',      9,   $false, 'stop'),
+        @($true,  $true,  'none',    'claude',      9,   $true,  'stop'),
+        @($true,  $true,  'none',    'claude',      2,   $false, 'launch'),
+        @($true,  $true,  'none',    'claude',      1.9, $false, 'wait'),
+        @($true,  $true,  'none',    'other',       60,  $false, 'wait'),
+        @($true,  $true,  'hidden',  'claude',      2,   $false, 'show-focus'),
+        @($true,  $true,  'hidden',  'claude',      2,   $true,  'show-focus'),
+        @($true,  $true,  'hidden',  'claude',      1.9, $false, 'wait'),
+        @($true,  $true,  'hidden',  'scrollbreak', 2,   $false, 'show-focus'),
+        @($true,  $true,  'hidden',  'other',       0,   $false, 'show-nofocus')
+    )
+    foreach ($c in $cases) {
+        It "token=$($c[0]) enabled=$($c[1]) window=$($c[2]) front=$($c[3]) idle=$($c[4]) shown=$($c[5]) -> $($c[6])" {
+            Get-ShowDecision -TokenValid $c[0] -Enabled $c[1] -Window $c[2] -Front $c[3] -IdleSeconds $c[4] -AlreadyShown $c[5] |
+                Should Be $c[6]
+        }
+    }
+}
+
+Describe 'Get-HideDecision' {
+    # any working, force, window, front, expected
+    $cases = @(
+        @($true,  $false, 'visible', 'scrollbreak', 'none'),
+        @($false, $false, 'hidden',  'scrollbreak', 'none'),
+        @($false, $false, 'none',    'claude',      'none'),
+        @($false, $false, 'visible', 'scrollbreak', 'switch-then-hide'),
+        @($false, $false, 'visible', 'claude',      'hide'),
+        @($false, $false, 'visible', 'other',       'hide'),
+        @($true,  $true,  'visible', 'scrollbreak', 'switch-then-hide'),
+        @($true,  $true,  'visible', 'other',       'hide'),
+        @($true,  $true,  'none',    'other',       'none')
+    )
+    foreach ($c in $cases) {
+        It "working=$($c[0]) force=$($c[1]) window=$($c[2]) front=$($c[3]) -> $($c[4])" {
+            Get-HideDecision -AnyWorking $c[0] -Force $c[1] -Window $c[2] -Front $c[3] | Should Be $c[4]
+        }
+    }
+}
+
+Describe 'Session files' {
+    $state = Join-Path $TestDrive 'st'
+    New-Item -ItemType Directory -Force "$state\sessions" | Out-Null
+    function Set-Session([string]$Name, [string]$Line, [timespan]$Age = 0) {
+        $p = "$state\sessions\$Name"
+        [IO.File]::WriteAllText($p, "$Line`n")
+        (Get-Item $p).LastWriteTime = (Get-Date) - $Age
+    }
+    BeforeEach { Remove-Item "$state\sessions\*" }
+
+    It 'accepts the matching token' { Set-Session 's1' 'working abc'; Test-SessionToken $state 's1' 'abc' | Should Be $true }
+    It 'rejects another token' { Set-Session 's1' 'working abc'; Test-SessionToken $state 's1' 'ab' | Should Be $false }
+    It 'rejects a waiting session' { Set-Session 's1' 'waiting abc'; Test-SessionToken $state 's1' 'abc' | Should Be $false }
+    It 'rejects a missing session' { Test-SessionToken $state 's1' 'abc' | Should Be $false }
+    It 'counts a session aged 2 h 59 min' { Set-Session 's1' 'working a' '02:59:00'; Test-AnyWorking $state (Get-Date) | Should Be $true }
+    It 'ignores a session aged 3 h 1 min' { Set-Session 's1' 'working a' '03:01:00'; Test-AnyWorking $state (Get-Date) | Should Be $false }
+    It 'ignores waiting sessions' { Set-Session 's1' 'waiting Bash'; Test-AnyWorking $state (Get-Date) | Should Be $false }
+    It 'finds one working session among waiting ones' {
+        Set-Session 's1' 'waiting Bash'; Set-Session 's2' 'working b'
+        Test-AnyWorking $state (Get-Date) | Should Be $true
+    }
+    It 'handles a missing folder' { Test-AnyWorking (Join-Path $TestDrive 'nope') (Get-Date) | Should Be $false }
+}

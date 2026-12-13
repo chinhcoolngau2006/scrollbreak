@@ -58,3 +58,48 @@ function Initialize-DataDir {
     if (-not (Test-Path -LiteralPath $ignore)) { [IO.File]::WriteAllText($ignore, "*`n") }
     $dir
 }
+
+# Session files hold one line: "working <token>" or "waiting <tool>".
+function Read-SessionFile([string]$Path) {
+    # A hook can delete or replace the file at any moment.
+    try { [IO.File]::ReadAllText($Path).Trim() } catch { '' }
+}
+
+function Test-SessionToken([string]$StateDir, [string]$Session, [string]$Token) {
+    (Read-SessionFile "$StateDir\sessions\$Session") -ceq "working $Token"
+}
+
+function Test-AnyWorking([string]$StateDir, [datetime]$Now) {
+    # Sessions that crashed never remove their file, so old ones do not count.
+    foreach ($file in @(Get-ChildItem -LiteralPath "$StateDir\sessions" -File -ErrorAction SilentlyContinue)) {
+        if (($Now - $file.LastWriteTime).TotalHours -lt 3 -and (Read-SessionFile $file.FullName).StartsWith('working ')) { return $true }
+    }
+    $false
+}
+
+function Get-ShowDecision(
+    [bool]$TokenValid, [bool]$Enabled,
+    [ValidateSet('none', 'hidden', 'visible')][string]$Window,
+    [ValidateSet('claude', 'scrollbreak', 'other')][string]$Front,
+    [double]$IdleSeconds, [bool]$AlreadyShown
+) {
+    if (-not $TokenValid -or -not $Enabled -or $Window -eq 'visible') { return 'stop' }
+    $idle = $IdleSeconds -ge 2
+    if ($Window -eq 'none') {
+        if ($AlreadyShown) { return 'stop' }   # the user closed it during this prompt
+        # A starting browser always takes focus, so only launch over an idle Claude.
+        if ($Front -eq 'claude' -and $idle) { return 'launch' }
+        return 'wait'
+    }
+    if ($Front -eq 'other') { return 'show-nofocus' }
+    if ($idle) { 'show-focus' } else { 'wait' }
+}
+
+function Get-HideDecision(
+    [bool]$AnyWorking, [bool]$Force,
+    [ValidateSet('none', 'hidden', 'visible')][string]$Window,
+    [ValidateSet('claude', 'scrollbreak', 'other')][string]$Front
+) {
+    if ($Window -ne 'visible' -or ($AnyWorking -and -not $Force)) { return 'none' }
+    if ($Front -eq 'scrollbreak') { 'switch-then-hide' } else { 'hide' }
+}
