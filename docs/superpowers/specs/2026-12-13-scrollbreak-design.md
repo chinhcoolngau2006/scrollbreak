@@ -7,7 +7,7 @@ Status: approved 2026-12-13. Two rules marked **(added while planning)** came af
 Fill the time while Claude Code works with short videos, and stop the moment Claude needs you, so waiting never turns into ignoring Claude.
 
 **Goals**
-- Show a TikTok, Instagram Reels and YouTube Shorts window while Claude works.
+- Show a TikTok, Instagram Reels and the LinkedIn feed window while Claude works.
 - Hide it, pause the videos and return to Claude when Claude finishes or needs you.
 
 **Not in version 1:** Claude Chat, Windows Terminal testing, macOS and Linux.

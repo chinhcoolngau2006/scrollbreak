@@ -12,7 +12,7 @@ Start-Process (Get-BrowserPath $config.browser) -ArgumentList (Get-BrowserArgume
 Write-Host @"
 
 The scrollbreak browser is open. This profile is separate from your normal one.
-Sign in to TikTok and Instagram in their tabs. scrollbreak never sees your passwords.
+Sign in to the sites in their tabs. scrollbreak never sees your passwords.
 "@
 if ($config.browser -eq 'chrome') {
     Write-Host @"

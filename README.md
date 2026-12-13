@@ -1,6 +1,6 @@
 # scrollbreak
 
-Shows a browser window with TikTok, Instagram Reels and YouTube Shorts while Claude Code works. When Claude finishes or needs you, it hides the window, pauses the videos and brings Claude back to the front.
+Shows a browser window with TikTok, Instagram Reels and the LinkedIn feed while Claude Code works. When Claude finishes or needs you, it hides the window, pauses the videos and brings Claude back to the front.
 
 Windows only. Works with Claude Code, in the desktop app or a terminal. Claude Chat has no hooks, so it is not supported.
 

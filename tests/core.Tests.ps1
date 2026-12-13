@@ -195,3 +195,10 @@ Describe 'Browser id cache' {
         Get-CachedBrowser $state $me.ProcessName | Should Be 0
     }
 }
+
+Describe 'Shipped sites' {
+    $matches_ = (Get-Content "$root\extension\manifest.json" -Raw | ConvertFrom-Json).content_scripts[0].matches
+    foreach ($url in (Get-ScrollbreakConfig "$root\config.json").urls) {
+        It "pauses videos on $(([uri]$url).Host)" { $matches_ -contains "https://$(([uri]$url).Host)/*" | Should Be $true }
+    }
+}

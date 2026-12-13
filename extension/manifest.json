@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
   "name": "scrollbreak pause",
-  "version": "1.0",
+  "version": "1.1",
   "description": "Pauses videos while the scrollbreak window is hidden.",
   "content_scripts": [
     {
       "matches": [
         "https://www.tiktok.com/*",
         "https://www.instagram.com/*",
-        "https://www.youtube.com/*"
+        "https://www.linkedin.com/*"
       ],
       "js": ["pause.js"],
       "run_at": "document_start"
