@@ -78,6 +78,8 @@ try {
     Check 'stop hides the window and returns to Claude' (Wait-For { (Get-State) -eq 'hidden' -and (Get-Front) -eq 'claude' } 10)
     "     took about $([math]::Round(((Get-Date) - $t).TotalSeconds, 1)) s"
 
+    # A browser that has just started can flash once while Edge swaps its first window. See Known limits.
+    Start-Sleep 15
     Send-Hook start.sh UserPromptSubmit; Start-Sleep 1; Send-Hook stop.sh Stop
     Check 'a short reply never shows the window' (-not (Wait-For { (Get-State) -eq 'visible' } 8))
 
